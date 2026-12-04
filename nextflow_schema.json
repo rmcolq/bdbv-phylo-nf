@@ -1,0 +1,337 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$id": "https://raw.githubusercontent.com/rmcolq/bdbv-pipeline-beast-nf/main/nextflow_schema.json",
+  "title": "rmcolq/bdbv-pipeline-beast-nf",
+  "description": "BEAST XML generation, BEAST run and postprocessing for Bundibugyo ebolavirus (BDBV) phylodynamics, picking up from the final alignment of bdbv-pipeline-nf.",
+  "url": "https://github.com/rmcolq/bdbv-pipeline-beast-nf",
+  "type": "object",
+  "definitions": {
+    "input_options": {
+      "title": "Input options",
+      "type": "object",
+      "fa_icon": "fas fa-terminal",
+      "description": "Provide --alignment to generate the BEAST XML and run BEAST, or --beast_dir to postprocess existing BEAST output.",
+      "properties": {
+        "alignment": {
+          "type": "string",
+          "title": "Alignment",
+          "description": "Final alignment from bdbv-pipeline-nf (Part 1). Generates the XML and runs BEAST",
+          "format": "file-path"
+        },
+        "beast_dir": {
+          "type": "string",
+          "title": "BEAST output directory",
+          "description": "Directory with BEAST .log and .trees files. Runs postprocessing only",
+          "format": "directory-path"
+        },
+        "xml": {
+          "type": "string",
+          "title": "BEAST XML",
+          "description": "XML used for the BEAST run (its .meta.json must be alongside). Needed for Ne reconstruction with --beast_dir",
+          "format": "file-path"
+        },
+        "stop_after": {
+          "type": "string",
+          "title": "Stop after",
+          "description": "Stop after this step (default: run everything)",
+          "enum": [
+            "generate_xmls",
+            "run_beast"
+          ]
+        }
+      }
+    },
+    "output_options": {
+      "title": "Output options",
+      "type": "object",
+      "fa_icon": "fas fa-folder-open",
+      "description": "Where results are written and how they are named.",
+      "properties": {
+        "outdir": {
+          "type": "string",
+          "title": "Output directory",
+          "description": "Folder for all output files",
+          "default": "output"
+        },
+        "run_name": {
+          "type": "string",
+          "title": "Run name",
+          "description": "Label used in the default prefix (default: today, YYYYMMDD)"
+        },
+        "prefix": {
+          "type": "string",
+          "title": "Prefix",
+          "description": "Prefix for output file names (default: bdbv_<run_name>)"
+        }
+      }
+    },
+    "beast_options": {
+      "title": "BEAST options",
+      "type": "object",
+      "fa_icon": "fas fa-cogs",
+      "description": "Model, XML generation and the BEAST run. Defaults follow bin/config.py.",
+      "properties": {
+        "model": {
+          "type": "string",
+          "title": "Population model",
+          "description": "Population size model; selects the template",
+          "enum": [
+            "constant",
+            "exponential",
+            "logistic",
+            "skygrid"
+          ],
+          "default": "skygrid"
+        },
+        "mat": {
+          "type": "boolean",
+          "title": "MAT",
+          "description": "Mutation-annotated tree likelihood",
+          "default": true
+        },
+        "template": {
+          "type": "string",
+          "title": "Template",
+          "description": "Explicit BEAST XML template (overrides --model)",
+          "format": "file-path"
+        },
+        "anchor_date": {
+          "type": "string",
+          "title": "Anchor date",
+          "description": "SkyGrid anchor date, YYYY-MM-DD. Required for the skygrid model",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "grid_interval_days": {
+          "type": "integer",
+          "title": "Grid interval (days)",
+          "description": "SkyGrid grid interval",
+          "default": 7,
+          "minimum": 1
+        },
+        "chain_length": {
+          "type": "integer",
+          "title": "Chain length",
+          "description": "MCMC chain length per chain",
+          "default": 100000000,
+          "minimum": 1
+        },
+        "log_every": {
+          "type": "integer",
+          "title": "Log every",
+          "description": "Log sampling interval",
+          "default": 50000,
+          "minimum": 1
+        },
+        "num_chains": {
+          "type": "integer",
+          "title": "Chains",
+          "description": "Number of independent chains (BEAST --chains)",
+          "default": 1,
+          "minimum": 1
+        },
+        "checkpoint_every": {
+          "type": "integer",
+          "title": "Checkpoint every",
+          "description": "Checkpoint frequency in states",
+          "default": 50000000,
+          "minimum": 1
+        },
+        "convergence": {
+          "type": "boolean",
+          "title": "Convergence monitoring",
+          "description": "Use BEAST native convergence monitoring",
+          "default": true
+        },
+        "convergence_every": {
+          "type": "integer",
+          "title": "Convergence every",
+          "description": "Convergence check frequency in states",
+          "minimum": 1
+        },
+        "chain_threads": {
+          "type": "integer",
+          "title": "Chain threads",
+          "description": "Number of chains run concurrently",
+          "minimum": 1
+        },
+        "seed": {
+          "type": "integer",
+          "title": "Seed",
+          "description": "Random seed"
+        },
+        "beast_threads": {
+          "type": "integer",
+          "title": "BEAST threads",
+          "description": "CPUs requested for the BEAST process (capped to what the container has)",
+          "default": 8,
+          "minimum": 1
+        },
+        "beast_memory": {
+          "type": "string",
+          "title": "BEAST memory",
+          "description": "Memory for the BEAST process; 85% of it is given to the Java heap",
+          "default": "12 GB"
+        },
+        "beast_time": {
+          "type": "string",
+          "title": "BEAST time",
+          "description": "Time limit for the BEAST process",
+          "default": "7d"
+        }
+      }
+    },
+    "postprocess_options": {
+      "title": "Postprocessing options",
+      "type": "object",
+      "fa_icon": "fas fa-chart-line",
+      "description": "Log combining, ESS gate, Ne reconstruction and the summary tree.",
+      "properties": {
+        "burnin": {
+          "type": "number",
+          "title": "Burnin",
+          "description": "Burnin fraction",
+          "default": 0.1,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "resample": {
+          "type": "integer",
+          "title": "Resample",
+          "description": "Target tree count after resampling (0 to disable)",
+          "default": 1000,
+          "minimum": 0
+        },
+        "tree_target": {
+          "type": "string",
+          "title": "Tree target",
+          "description": "TreeAnnotator target tree",
+          "enum": [
+            "hipstr",
+            "hpd",
+            "kde"
+          ],
+          "default": "hipstr"
+        },
+        "tree_heights": {
+          "type": "string",
+          "title": "Node heights",
+          "description": "TreeAnnotator node heights",
+          "enum": [
+            "mean",
+            "median",
+            "ca"
+          ],
+          "default": "median"
+        },
+        "tree_hpd": {
+          "type": "boolean",
+          "title": "HPD regions",
+          "description": "Enable 2D HPD regions",
+          "default": false
+        },
+        "tree_kde": {
+          "type": "boolean",
+          "title": "KDE regions",
+          "description": "Enable KDE regions",
+          "default": false
+        },
+        "min_ess": {
+          "type": "number",
+          "title": "Minimum ESS",
+          "description": "Minimum ESS for key parameters",
+          "default": 200,
+          "minimum": 0
+        },
+        "force_low_ess": {
+          "type": "boolean",
+          "title": "Force low ESS",
+          "description": "Continue past a low ESS",
+          "default": false
+        },
+        "reconstruct_ne": {
+          "type": "boolean",
+          "title": "Reconstruct Ne",
+          "description": "Ne trajectory reconstruction (not for the constant model)",
+          "default": true
+        },
+        "ne_bins": {
+          "type": "integer",
+          "title": "Ne bins",
+          "description": "Number of time bins (exponential and logistic models)",
+          "default": 100,
+          "minimum": 1
+        },
+        "age_of_youngest": {
+          "type": "number",
+          "title": "Youngest tip",
+          "description": "Youngest tip date as decimal year (default: read from the XML .meta.json)"
+        }
+      }
+    },
+    "miscellaneous_options": {
+      "title": "Miscellaneous Options",
+      "type": "object",
+      "fa_icon": "fas fa-file-import",
+      "description": "Everything else.",
+      "help_text": "These options are common to all nf-core pipelines and allow you to customise some of the core preferences for how the pipeline runs.\n\nTypically these options would be set in a Nextflow config file loaded for all pipeline runs, such as `~/.nextflow/config`.",
+      "properties": {
+        "help": {
+          "type": "boolean",
+          "title": "Display help text",
+          "fa_icon": "fas fa-question-circle",
+          "hidden": true
+        },
+        "version": {
+          "type": "boolean",
+          "title": "Display version",
+          "description": "Display version and exit.",
+          "fa_icon": "fas fa-question-circle",
+          "hidden": true
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/definitions/input_options"
+    },
+    {
+      "$ref": "#/definitions/output_options"
+    },
+    {
+      "$ref": "#/definitions/beast_options"
+    },
+    {
+      "$ref": "#/definitions/postprocess_options"
+    },
+    {
+      "$ref": "#/definitions/miscellaneous_options"
+    }
+  ],
+  "properties": {
+    "aws_image_prefix": {
+      "type": "string",
+      "title": "AWS image prefix",
+      "hidden": true
+    },
+    "aws_queue": {
+      "type": "string",
+      "title": "AWS queue",
+      "hidden": true
+    },
+    "monochrome_logs": {
+      "type": "boolean"
+    },
+    "validate_params": {
+      "type": "boolean",
+      "default": true
+    },
+    "show_hidden_params": {
+      "type": "boolean"
+    }
+  },
+  "docs": {
+    "intro": "\nBEAST XML generation and postprocessing for Bundibugyo ebolavirus (BDBV) phylodynamics, picking up from the final alignment of bdbv-pipeline.\n\n",
+    "links": "## Useful links\n\n* [nextflow](https://www.nextflow.io/)\n* [docker](https://www.docker.com/products/docker-desktop)"
+  }
+}

@@ -1,238 +1,127 @@
-# BDBV Phylodynamics Pipeline (Part 2)
+# BDBV Phylodynamics Pipeline (Part 2) — Nextflow
 
-BEAST XML generation, execution, convergence monitoring, and postprocessing for Bundibugyo ebolavirus phylodynamics. Picks up where `bdbv-pipeline` (Part 1) leaves off — takes a final alignment as input, runs BEAST, and produces a HiPSTR summary tree and demographic reconstruction.
+BEAST XML generation, BEAST run, convergence checking and postprocessing for Bundibugyo ebolavirus (BDBV) phylodynamics. It picks up where [`bdbv-pipeline-nf`](https://github.com/rmcolq/bdbv-pipeline-nf) (Part 1) leaves off: it takes the final alignment, runs BEAST and produces a combined log with an ESS report, an Ne trajectory and a summary tree.
 
-Designed for field epidemiologists in outbreak settings. The pipeline is pathogen-agnostic — swap the alignment and templates for any organism.
+This is a [Nextflow](https://www.nextflow.io/) port of [`bdbv-pipeline-part2`](https://github.com/pekarj/bdbv-pipeline-part2) (the upstream Python pipeline). `bin/run.py` in this repository is the upstream entry point and is the specification: each of its steps is a Nextflow process here, with the same defaults.
 
-## Setup
+The pipeline is pathogen-agnostic — swap the alignment and templates for any organism.
 
-### Dependencies
+## Pipeline overview
 
-Create the conda environment:
+| Step | Process | What it does |
+|------|---------|--------------|
+| 1 | `generate_xmls` | Swap the alignment into the template for `--model`, set the SkyGrid parameters, operator weights, chain length and log interval. Writes the XML and a `.meta.json` |
+| 2 | `validate_xml` | Pre-flight checks of the XML against the alignment |
+| 3 | `run_beast` | Run BEAST X with its native multi-chain support, convergence monitoring and checkpointing |
+| 4 | `postprocess_logs` | Combine chain logs, remove burnin and check ESS (**ESS gate**) |
+| 5 | `reconstruct_ne` | Ne trajectory (SkyGrid, exponential or logistic models) |
+| 6 | `postprocess_trees` | Remove burnin, resample, and build the summary tree with TreeAnnotator |
 
-```bash
-mamba env create -f environment.yml
-conda activate bdbv
-```
+Steps 5 and 6 only run if the ESS gate passes (or `--force_low_ess` is set). Figure and report generation are not yet implemented upstream, so they are not part of this pipeline either.
 
-This installs Python (>=3.10), NumPy, matplotlib, and PyYAML.
+## Installation
 
-### BEAST
-
-[BEAST X v10.7.0-dev2](https://github.com/beast-dev/beast-mcmc/releases) must be installed separately. The pipeline expects `beast` and `treeannotator` on `PATH`, or you can point to `beast.jar` in the config:
-
-```yaml
-beast:
-  beast_jar: /path/to/beast.jar
-```
-
-For large datasets with MAT (mutation-annotated tree), BEAST's default Java heap (`-Xmx2048m`) may not be enough. If you see `OutOfMemoryError`, edit the BEAST wrapper script to increase `-Xmx` (e.g., `-Xmx8g`), or reduce `chain_threads` to run fewer chains concurrently.
-
-## Quick start
-
-1. Copy the example config and edit it:
+Install [Nextflow](https://www.nextflow.io/) (≥ 23.04) and [Docker](https://www.docker.com/products/docker-desktop), then clone this repository:
 
 ```bash
-cp run_config.example.yaml my_run.yaml
-# Edit my_run.yaml — set your alignment path, prefix, and anchor date
+git clone https://github.com/rmcolq/bdbv-pipeline-beast-nf.git
+cd bdbv-pipeline-beast-nf
 ```
 
-2. Run the pipeline:
+The pipeline uses the `articnetworkorg/bdbv-pipeline-beast` image (built from `Dockerfile` by `.github/workflows/docker.yml`). The image contains Python, Java and **BEAST X v10.7.0-dev2**, a prerelease installed from the [beast-mcmc GitHub releases](https://github.com/beast-dev/beast-mcmc/releases). To build it yourself, or to use another BEAST release:
 
 ```bash
-python bin/run.py --config my_run.yaml
+docker build -t bdbv-pipeline-beast:local .
+docker build --build-arg BEAST_VERSION=v10.7.0-dev2 -t bdbv-pipeline-beast:local .
+nextflow run . --wf.container bdbv-pipeline-beast --wf.container_version local ...
 ```
 
-The pipeline will:
-- Generate BEAST XML from your alignment and template
-- Validate the XML (pre-flight check)
-- Run BEAST with multiple chains, checking convergence at checkpoints
-- Combine logs and trees, check ESS, reconstruct Ne trajectory, generate HiPSTR summary tree
+`-profile singularity` uses the same image. `-profile conda` only installs Python and Java from `environment.yml`: BEAST is not on conda, so unpack the BEAST X tarball yourself and put its `bin/` on `PATH` (`bin/beast_cmd.py` finds `beast.jar` from the `beast` executable).
 
-## Usage
+## Running the pipeline
 
-### Config file (recommended)
-
-See `run_config.example.yaml` for all options with inline explanations. The config captures everything needed to reproduce a run.
-
-Key settings to change for each analysis:
-- `alignment` — path to your FASTA alignment from pipeline part 1
-- `prefix` — a name for your output files (e.g., `BDBV2026.drc`)
-- `model` — population size model: `skygrid` (recommended), `exponential`, `logistic`, or `constant`
-- `mat` — mutation-annotated tree (default: `true`; set `false` for GPU-only runs)
-- `anchor_date` — start of the SkyGrid time window (should be ~12 weeks before the earliest sample)
-
-### Command-line flags
-
-CLI flags override config file values:
+**Generate the XML and run BEAST, then postprocess**, from the final alignment of Part 1:
 
 ```bash
-# Generate and validate XML only:
-python bin/run.py \
-    --config my_run.yaml \
-    --stop-after validate_xml
-
-# Override chain length for a quick test:
-python bin/run.py \
-    --config my_run.yaml \
-    --chain-length 100000 \
-    --force-low-ess
-
-# Postprocess existing BEAST output:
-python bin/run.py \
-    --beast-dir /path/to/beast/output \
-    --outdir output/ \
+nextflow run . \
+    --alignment /path/to/BDBV2026.drc.ADAR_masked.final.aln \
+    --outdir output/20261106 \
     --prefix BDBV2026.drc \
-    --skip-to postprocess_logs
+    --model skygrid --anchor_date 2025-11-08 \
+    --num_chains 4 --chain_length 500000000
 ```
 
-### Pipeline steps
+`--model` is one of `constant`, `exponential`, `logistic` or `skygrid` (default) and selects the template; add `--mat false` to turn off the mutation-annotated tree likelihood, or `--template my.template.xml` to use your own. `--anchor_date` is required for `skygrid`.
 
-| Step | Name | Description |
-|------|------|-------------|
-| 1 | `generate_xmls` | Generate BEAST XML from alignment + template |
-| 2 | `validate_xml` | Pre-flight validation (taxa, dates, SkyGrid params, operator weights) |
-| 3 | `run_beast` | Run BEAST chains with checkpoint-and-resume convergence loop |
-| 4 | `postprocess_logs` | Combine chain logs via LogCombiner, remove burnin, check ESS |
-| 5 | `reconstruct_ne` | Demographic (Ne) trajectory reconstruction and plotting |
-| 6 | `postprocess_trees` | Combine trees, remove burnin, resample, generate HiPSTR summary tree |
-| 7 | `generate_figures` | *(not yet implemented)* |
-| 8 | `generate_report` | *(not yet implemented)* |
+BEAST can run for days. Use `--stop_after generate_xmls` to only write (and inspect) the XML, or `--stop_after run_beast` to stop before postprocessing. BEAST checkpoints as it goes (`--checkpoint_every`), and `-resume` reuses completed steps.
 
-Use `--skip-to <step>` to start at a later step and `--stop-after <step>` to stop early.
+**Postprocess existing BEAST output**:
 
-### BEAST execution
-
-The pipeline runs BEAST with a **checkpoint-and-resume** strategy:
-
-1. Launches N independent chains (default: 1)
-2. Each chain runs for a checkpoint interval (default: 50M states)
-3. At each checkpoint, the pipeline checks convergence (ESS) across all chains
-4. If converged (all key parameters ESS >= 200), it stops early
-5. Otherwise, it resumes from the checkpoint and continues
-
-Progress reports are in plain language:
-
+```bash
+nextflow run . \
+    --beast_dir /path/to/beast/output \
+    --xml /path/to/BDBV2026.drc.n123.GTR_SG.mat.xml \
+    --model skygrid \
+    --outdir output/20261106 \
+    --prefix BDBV2026.drc \
+    --burnin 0.1
 ```
-Checkpoint 3 of ~10 | 2026-12-01 14:30
-  8 of 12 key parameters converged (67%).
-  4 parameter(s) still need more sampling.
-  Not yet converged — continuing to next checkpoint.
-```
+
+`--xml` (with its `.meta.json` alongside) is only used for the Ne reconstruction; give `--reconstruct_ne false` to leave it out.
 
 ### ESS gate
 
-After combining logs (step 4), the pipeline checks ESS for key parameters (posterior, likelihood, root height, clock rate, population size parameters). If any key parameter has ESS below the threshold (default: 200), the pipeline stops and tells you what to do:
+After combining the logs the pipeline checks ESS for the key parameters (posterior, likelihood, root height, clock rate, SkyGrid parameters, etc.). If any is below `--min_ess` (default 200) it stops before Ne reconstruction and the trees. Review `postprocess_logs/<prefix>.ess_report.txt`, then either:
 
-1. Run more BEAST chains and re-run postprocessing
-2. Set `force_low_ess: true` in config (or `--force-low-ess`)
-3. Re-enter at a later step: `--skip-to postprocess_trees --force-low-ess`
+1. Run more BEAST chains, add their logs and trees to the BEAST output folder, and postprocess with `--beast_dir`
+2. Continue anyway: rerun with `--force_low_ess -resume`
 
-### Ne trajectory reconstruction
-
-Step 5 produces both a TSV and a PNG plot of the effective population size over time:
-
-- **SkyGrid** — one point per grid point (matching Tracer's rendering), no binning. X-axis shows calendar dates when tip dates are available.
-- **Exponential / Logistic** — evaluated at evenly spaced time bins (default: 100). Pass `--ne-bins` to change resolution.
-- **Constant** — skipped (Ne is a single parameter in the ESS report).
-
-The plot shows the median Ne with a 95% HPD shaded band, plus median and HPD TMRCA as vertical lines.
-
-## Key flags reference
-
-| Flag | Description |
-|------|-------------|
-| `--config` | YAML config file (recommended) |
-| `--alignment` | Final alignment from pipeline part 1 |
-| `--beast-dir` | Directory with existing BEAST output |
-| `--outdir` | Output directory |
-| `--prefix` | Output file prefix |
-| `--model` | Population size model |
-| `--mat` / `--no-mat` | Enable/disable mutation-annotated tree |
-| `--template` | Explicit BEAST XML template (overrides `--model`) |
-| `--anchor-date` | SkyGrid anchor date (YYYY-MM-DD) |
-| `--chain-length` | MCMC chain length (default: 100M) |
-| `--num-chains` | Number of BEAST chains (default: 1) |
-| `--checkpoint-every` | States between convergence checks (default: 50M) |
-| `--min-ess` | Minimum ESS for key parameters (default: 200) |
-| `--force-low-ess` | Continue past ESS check despite low values |
-| `--skip-to` | Start at a specific step |
-| `--stop-after` | Stop after a specific step |
-
-## Individual scripts
-
-Each script can be run standalone. Use `--help` for full options.
-
-| Script | Purpose |
-|--------|---------|
-| `generate_beast_xml.py` | Generate BEAST XML from alignment + template |
-| `validate_xml.py` | Pre-flight XML validation |
-| `run_beast.py` | BEAST runner with checkpoint-and-resume |
-| `beast_cmd.py` | Modular BEAST command builder |
-| `convergence.py` | Convergence assessment from log files |
-| `postprocess_logs.py` | LogCombiner wrapper + ESS checking |
-| `postprocess_trees.py` | LogCombiner (trees) + TreeAnnotator |
-| `tracer_cli.py` | Ne trajectory reconstruction and plotting |
-| `config.py` | YAML config loader with defaults and validation |
+BEAST's own convergence check is separate: if it finishes without converging, `beast/` still holds the output and the ESS gate decides what happens next.
 
 ## Output files
 
-| File | Description |
-|------|-------------|
-| `{prefix}.manifest.json` | Run provenance (config snapshot, alignment checksum, timestamp) |
-| `{prefix}.*.meta.json` | XML metadata (taxa count, tip dates — consumed by later steps) |
-| `{prefix}.chains.json` | Chain state registry (convergence history per checkpoint) |
-| `{prefix}.combined.log` | Combined chain logs (burnin removed) |
-| `{prefix}.ess_report.txt` | ESS report for all parameters |
-| `{prefix}.ne_trajectory.tsv` | Ne trajectory (time, median, mean, 95% HPD) |
-| `{prefix}.ne_trajectory.png` | Ne trajectory plot |
-| `{prefix}.burninRemoved.trees` | Combined trees (burnin removed) |
-| `{prefix}.burninRemoved.resampled.trees` | Resampled trees |
-| `{prefix}.hipstr.tree` | HiPSTR summary tree |
+| Folder | Contents |
+|--------|----------|
+| `beast_xml/` | Generated BEAST XML and `.meta.json` |
+| `beast/` | BEAST logs, trees, checkpoints, stdout log and convergence output |
+| `postprocess_logs/` | Combined log, ESS report and `ess_status.txt` (`pass` or `low`) |
+| `reconstruct_ne/` | `<prefix>.ne_trajectory.tsv` and `.png` |
+| `postprocess_trees/` | `<prefix>.combined.trees` (burnin removed, resampled) and the summary tree `<prefix>.<tree_target>.tree` |
+| `execution/` | Nextflow timeline, report and trace |
 
-## Templates
+## Parameters
 
-| Template | Model | Description |
-|----------|-------|-------------|
-| `GTR_SG_MAT.template.xml` | SkyGrid + MAT | Recommended for most analyses |
-| `GTR_SG.template.xml` | SkyGrid | Standard (no MAT) |
-| `GTR_EGC.template.xml` | Exponential growth | Parametric |
-| `GTR_LGC.template.xml` | Logistic growth | Parametric |
-| `GTR_CS.template.xml` | Constant size | Simplest model |
+See `nextflow_schema.json` for the full definitions. Defaults follow `bin/config.py`.
 
-The `--model` and `--mat` flags select the right template automatically. Use `--template` only for custom templates.
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `--alignment` | Final alignment from Part 1; generates the XML and runs BEAST | |
+| `--beast_dir` | Folder of BEAST `.log` and `.trees` files; postprocessing only | |
+| `--xml` | XML for Ne reconstruction with `--beast_dir` | |
+| `--outdir`, `--prefix`, `--run_name` | Output folder, file prefix (default `bdbv_<run_name>`) and label (default today, `YYYYMMDD`) | `output` |
+| `--stop_after` | `generate_xmls` or `run_beast` | |
+| `--model` | `constant`, `exponential`, `logistic` or `skygrid` | `skygrid` |
+| `--mat` | Mutation-annotated tree likelihood | `true` |
+| `--template` | Explicit template (overrides `--model`) | |
+| `--anchor_date`, `--grid_interval_days` | SkyGrid anchor date (required for `skygrid`) and grid interval | `7` days |
+| `--chain_length`, `--log_every` | MCMC chain length and sampling interval | `100000000`, `50000` |
+| `--num_chains`, `--chain_threads`, `--seed` | Chains, chains run concurrently, random seed | `1` |
+| `--checkpoint_every`, `--convergence`, `--convergence_every` | Checkpointing and BEAST convergence monitoring | `50000000`, `true` |
+| `--beast_threads`, `--beast_memory`, `--beast_time` | Resources for the BEAST process | `8`, `12 GB`, `7d` |
+| `--burnin` | Burnin fraction | `0.1` |
+| `--resample` | Target tree count after resampling (`0` to disable) | `1000` |
+| `--tree_target`, `--tree_heights`, `--tree_hpd`, `--tree_kde` | TreeAnnotator options | `hipstr`, `median` |
+| `--min_ess`, `--force_low_ess` | ESS threshold and override | `200`, `false` |
+| `--reconstruct_ne`, `--ne_bins`, `--age_of_youngest` | Ne reconstruction; youngest tip is read from the `.meta.json` unless given | `true`, `100` |
 
-## Data files
+BEAST is not parallelised across tasks: all chains run in one `run_beast` task, so raise `--beast_threads` and `--beast_memory` (and Docker Desktop's CPU and memory limits) together with `--num_chains`. The defaults assume a 16 GB machine with Docker capped at 14 GB: BEAST gets 12 GB, 85% of which is Java heap (set through `BEAST_XMX`), and the CPU count is capped to what the container has. The local executor is set to 8 CPUs and 14 GB in `nextflow.config`.
 
-- **`data/aliases.csv`** — Place-name canonicalization (maps spelling variants in FASTA headers to canonical health zone names)
-- **`data/health_area_zone_province_slim.csv`** — Health zone to province lookup table
+## Running the Python scripts without Nextflow
 
-Sequence alignments (`data/example/`) are excluded from the repository — they contain real outbreak data and must be kept local.
+The scripts in `bin/` still work on their own and `bin/run.py` is the original single entry point (`python bin/run.py --config run_config.yaml`, see `run_config.example.yaml`). They need Python ≥ 3.10 and BEAST on `PATH`.
 
-## Relationship to other repos
+## Related repositories
 
-| Repo | Role |
-|------|------|
-| `bdbv-pipeline` (Part 1) | Download, clean, align, build ML tree |
-| **This repo** (Part 2) | BEAST XML → run → HiPSTR tree + Ne reconstruction |
-| `2026_BDBV_phylogeography` | Phylogeographic analysis (DTA/BSSVS on empirical trees) |
-
-## Notes for Nextflow conversion
-
-This pipeline is designed so each step maps to a Nextflow process. Key things to handle:
-
-1. **Python cross-imports**: Scripts import sibling modules (`beast_cmd`, `config`) via `sys.path.insert`. Set `PYTHONPATH` to include `bin/` in the container, or package them as a Python module.
-2. **Exit code 2**: `postprocess_logs.py` and `run_beast.py` exit with code 2 for "completed with warnings" (low ESS / not converged). Add `validExitStatus [0, 2]` to those process definitions and branch on the exit code.
-3. **Template staging**: Template paths (`templates/*.xml`) are relative to the repo root. Stage the `templates/` directory as an input to the `generate_xml` process.
-4. **Container**: Build from `environment.yml` (Python, NumPy, matplotlib, PyYAML) plus BEAST X v10.7.0-dev2. BEAST is auto-discovered from `PATH`, so just ensure it's installed in the container.
-5. **Config → params**: The YAML config maps nearly 1:1 to Nextflow `params`. Flatten nested keys (e.g., `params.beast_chain_length`) or use Nextflow's native YAML params support.
-6. **Explicit channels**: Steps pass files by deterministic paths (`{prefix}.n{n}.GTR_SG.mat.xml`, `{prefix}.combined.log`, etc.). Wire these as explicit Nextflow channels rather than relying on `publishDir` co-location. The `.meta.json` sidecar from step 1 is consumed by step 5 — surface it as a channel output, or pass `--age-of-youngest` directly.
-7. **BEAST checkpoint-resume**: BEAST manages its own checkpoint loop internally (`--convergence`, `--save_every`). The entire BEAST execution is a single long-running process — just set adequate `time` and `memory` directives.
-
-## To do
-
-- [ ] Resume from checkpoint — re-running `run.py` should detect existing BEAST checkpoint files and resume rather than starting over
-- [ ] Auto-configure Java heap size (`-Xmx`) based on dataset size and MAT usage
-- [ ] Install BEAGLE and verify pipeline commands correctly pass BEAGLE flags
-- [ ] Step 7: summary figures
-- [ ] Step 8: run report
+- [`bdbv-pipeline-nf`](https://github.com/rmcolq/bdbv-pipeline-nf) (Part 1) — download, clean, align, build ML tree
+- [`bdbv-pipeline-part2`](https://github.com/pekarj/bdbv-pipeline-part2) — the original Python-only version of this pipeline
+- `2026_BDBV_phylogeography` — phylogeographic analysis (DTA/BSSVS on empirical trees)
