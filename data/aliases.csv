@@ -51,7 +51,9 @@ Nia-Nia,Nia Nia,sitrep,,Sitrep hyphen variant
 Makiso-Kisangani,Makiso Kisangani,sitrep,,Sitrep hyphen variant
 Miti-Murhesa,Miti Murhesa,sitrep,,Sitrep hyphen variant
 Gethy,Gety,sitrep,,Sitrep spelling variant (also aliased for fasta)
-Lubunga,Lubunga (Tshopo),sitrep,,Sitrep missing province qualifier
+Lubunga,Lubunga_Tshopo,sitrep,,Sitrep missing province qualifier; parens removed for Newick compatibility
+Lubunga (Tshopo),Lubunga_Tshopo,fasta,,Province-qualified name with parens; canonical form uses underscore
+Lubunga-(Tshopo),Lubunga_Tshopo,fasta,,Hyphen+parens variant in FASTA headers; canonical form uses underscore
 BAMBU,Bambu,linelist,,Linelist uppercase variant
 LITA,Lita,linelist,,Linelist uppercase variant
 Nyakunde,Nyankunde,linelist,,Linelist spelling variant (reversed from fasta alias direction)

@@ -1,0 +1,31 @@
+# E2E test config — 100K states, single chain, SkyGrid + MAT
+alignment: data/example/release_2026-08-03.n236.aln
+prefix: e2e_test
+outdir: tests/output/e2e_100k
+
+model: skygrid
+mat: true
+anchor_date: "2025-08-16"
+
+skygrid:
+  grid_interval_days: 7
+
+beast:
+  chain_length: 100000
+  log_every: 100
+  num_chains: 1
+  checkpoint_every: 50000
+  convergence: true
+  overwrite: true
+
+convergence:
+  min_ess: 10
+
+postprocess:
+  burnin: 0.1
+  resample: 100
+  resample_enabled: true
+  treeannotator:
+    target: hipstr
+    heights: median
+  force_low_ess: true

@@ -3,3 +3,33 @@ __pycache__/
 work/
 .nextflow*
 output/
+# macOS
+.DS_Store
+
+# Editor
+*.swp
+*.swo
+*~
+
+# Pipeline output
+output/
+tests/output/
+
+# BEAST checkpoint/state files
+beast_state_*
+
+# BEAST convergence logs (generated during runs)
+*.convergence.log
+*.convergence.tsv
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Conda
+.conda/
+
+# Real sequence data (keep local, do not upload)
+data/example/
+tests/data/full.n982.*

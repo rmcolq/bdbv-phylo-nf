@@ -1,6 +1,9 @@
 # BDBV Phylodynamics Pipeline (Part 2) — Nextflow
 
 **BEAST XML generation and postprocessing for Bundibugyo ebolavirus (BDBV) phylodynamics**
+BEAST XML generation, execution, convergence monitoring, and postprocessing for Bundibugyo ebolavirus phylodynamics. Picks up where `bdbv-pipeline` (Part 1) leaves off — takes a final alignment as input, runs BEAST, and produces a HiPSTR summary tree and demographic reconstruction.
+
+Designed for field epidemiologists in outbreak settings. The pipeline is pathogen-agnostic — swap the alignment and templates for any organism.
 
 A [Nextflow](https://www.nextflow.io/) port of [`bdbv-pipeline-part2`](https://github.com/rmcolq/bdbv-pipeline-part2). It picks up where [`bdbv-pipeline-nf`](https://github.com/rmcolq/bdbv-pipeline-nf) (Part 1) leaves off, taking its final alignment as input. BEAST itself is run outside this pipeline, so there are two stages, used one after the other.
 
@@ -89,13 +92,17 @@ See `nextflow_schema.json` for the full definitions.
 
 The scripts in `bin/` still work on their own (`bin/run.py` is the original single entry point). They only need Python ≥ 3.10, plus [TreeAnnotator](https://beast.community/treeannotator) on `PATH` for the MCC tree; `conda env create -f environment.yml` provides both.
 
-## Data files
+This pipeline is designed so each step maps to a Nextflow process. Key things to handle:
 
-- **`data/aliases.csv`** — HZ name canonicalization (copied from bdbv-pipeline)
-- **`data/health_area_zone_province_slim.csv`** — HZ → province lookup
-- **`templates/`** — BEAST XML templates (GTR_SG, GTR_SG_MAT, GTR_EGC, GTR_LGC)
+1. **Python cross-imports**: Scripts import sibling modules (`beast_cmd`, `config`) via `sys.path.insert`. Set `PYTHONPATH` to include `bin/` in the container, or package them as a Python module.
+2. **Exit code 2**: `postprocess_logs.py` and `run_beast.py` exit with code 2 for "completed with warnings" (low ESS / not converged). Add `validExitStatus [0, 2]` to those process definitions and branch on the exit code.
+3. **Template staging**: Template paths (`templates/*.xml`) are relative to the repo root. Stage the `templates/` directory as an input to the `generate_xml` process.
+4. **Container**: Build from `environment.yml` (Python, NumPy, matplotlib, PyYAML) plus BEAST X v10.7.0-dev2. BEAST is auto-discovered from `PATH`, so just ensure it's installed in the container.
+5. **Config → params**: The YAML config maps nearly 1:1 to Nextflow `params`. Flatten nested keys (e.g., `params.beast_chain_length`) or use Nextflow's native YAML params support.
+6. **Explicit channels**: Steps pass files by deterministic paths (`{prefix}.n{n}.GTR_SG.mat.xml`, `{prefix}.combined.log`, etc.). Wire these as explicit Nextflow channels rather than relying on `publishDir` co-location. The `.meta.json` sidecar from step 1 is consumed by step 5 — surface it as a channel output, or pass `--age-of-youngest` directly.
+7. **BEAST checkpoint-resume**: BEAST manages its own checkpoint loop internally (`--convergence`, `--save_every`). The entire BEAST execution is a single long-running process — just set adequate `time` and `memory` directives.
 
-## Relationship to other repos
+## To do
 
 - **`bdbv-pipeline-nf`** (Part 1) — Download, clean, align, build ML tree
 - **`bdbv-pipeline-part2`** — the original Python-only version of this pipeline

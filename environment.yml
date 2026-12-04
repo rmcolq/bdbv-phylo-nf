@@ -1,4 +1,4 @@
-name: bdbv-pipeline-beast
+name: bdbv-phylo
 channels:
   - conda-forge
   - bioconda
@@ -6,3 +6,6 @@ channels:
 dependencies:
   - python>=3.10
   - beast
+  - numpy
+  - matplotlib
+  - pyyaml

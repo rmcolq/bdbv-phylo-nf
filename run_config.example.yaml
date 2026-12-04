@@ -1,0 +1,129 @@
+# BEAST Phylodynamics Pipeline — Run Configuration
+#
+# Copy this file and edit the settings for your analysis.
+# Most defaults are fine — you mainly need to set:
+#   - alignment: path to your FASTA alignment from pipeline part 1
+#   - prefix: a name for your output files
+#   - anchor_date: the earliest date for your SkyGrid (if using SkyGrid)
+#
+# Then run:
+#   python bin/run.py --config my_config.yaml
+
+# ── Required settings ────────────────────────────────────────────────
+
+# Path to the final alignment from pipeline part 1
+alignment: /path/to/your/alignment.fasta
+
+# Name for your output files (e.g., 'BDBV2026.drc')
+prefix: BDBV2026.drc
+
+# Output directory
+outdir: output
+
+# ── Model selection ──────────────────────────────────────────────────
+
+# Population size model: constant, exponential, logistic, or skygrid
+# Each maps to a base template in templates/
+model: skygrid
+
+# Mutation-annotated tree (MAT): adds MAT likelihood to any model
+# Recommended for most analyses — set to false for GPU-only runs
+mat: true
+
+# Explicit template path (overrides model-based selection)
+# Only use this if you have a custom template
+# template: templates/my_custom.template.xml
+
+# ── SkyGrid settings (required when model is skygrid) ────────────────
+
+# Anchor date: the start of the SkyGrid time window (YYYY-MM-DD)
+# Should be well before the TMRCA — add ~12 weeks before the earliest sample
+anchor_date: "2025-08-16"
+
+skygrid:
+  # Grid interval in days — controls resolution of Ne trajectory
+  # 7 = weekly bins (default), 14 = biweekly, 30 = monthly
+  grid_interval_days: 7
+
+# ── BEAST run settings ───────────────────────────────────────────────
+
+beast:
+  # Path to beast.jar
+  # beast_jar: /usr/local/bin/BEASTv10.5.0/lib/beast.jar
+
+  # Total MCMC chain length per chain
+  # 500M is standard; shorter for testing
+  chain_length: 100000000
+
+  # How often to record samples in the log file
+  log_every: 50000
+
+  # Number of independent chains to run
+  # BEAST runs these natively via --chains N
+  num_chains: 1
+
+  # Checkpoint/save frequency (in states)
+  checkpoint_every: 50000000
+
+  # Convergence check frequency (in states)
+  # Leave unset to use BEAST's default
+  # convergence_every: 10000000
+
+  # Enable BEAST's built-in convergence monitoring
+  convergence: true
+
+  # Allow overwriting existing output files
+  overwrite: false
+
+  # Max computational threads
+  # threads: 8
+
+  # Number of chains to run concurrently
+  # chain_threads: 2
+
+  # Random seeds (one per chain, or single seed for reproducibility)
+  # seeds: [12345]
+
+  # BEAGLE library settings (for GPU acceleration)
+  # beagle:
+  #   threads: 4
+  #   gpu: false
+
+# ── Convergence settings ─────────────────────────────────────────────
+
+convergence:
+  # Minimum effective sample size (ESS) for key parameters
+  # 200 is the standard threshold
+  min_ess: 200
+
+  # Maximum number of checkpoint-and-resume cycles
+  max_checkpoints: 20
+
+# ── Postprocessing settings ──────────────────────────────────────────
+
+postprocess:
+  # Fraction of samples to discard as burn-in (0.0–1.0)
+  # This single value is used for BOTH log and tree combining via LogCombiner
+  burnin: 0.1
+
+  # Number of trees to keep after resampling
+  # Set resample_enabled to false to skip resampling
+  resample: 1000
+  resample_enabled: true
+
+  # TreeAnnotator settings for MCC tree generation
+  treeannotator:
+    # Target tree type: hipstr (default), hpd, or kde
+    target: hipstr
+
+    # Enable 2D HPD regions
+    hpd: false
+
+    # Enable KDE regions
+    kde: false
+
+    # Node heights method: median (default), mean, or ca
+    heights: median
+
+  # Continue past ESS check even if some parameters are low
+  force_low_ess: false
