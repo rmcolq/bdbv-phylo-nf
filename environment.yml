@@ -2,10 +2,11 @@ name: bdbv-phylo
 channels:
   - conda-forge
   - bioconda
-  - defaults
 dependencies:
   - python>=3.10
-  - beast
+  - openjdk>=17
   - numpy
   - matplotlib
   - pyyaml
+# BEAST X 10.7 is not on conda: the Docker image installs the GitHub prerelease into /opt/beast.
+# With -profile conda, install it yourself and put its bin/ on PATH (see README).
